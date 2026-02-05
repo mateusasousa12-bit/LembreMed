@@ -1,0 +1,185 @@
+import { useState, useEffect } from "react";
+import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Ionicons } from "@expo/vector-icons";
+
+type Medicamento = {
+  id: string;
+  nome: string;
+  dosagem: string;
+  horario: string;
+  tomado: boolean;
+};
+
+const baseRemedios = [
+  { nome: "Amoxicilina", dosagem: "500mg" },
+  { nome: "Paracetamol", dosagem: "750mg" },
+  { nome: "Dipirona", dosagem: "1g" },
+  { nome: "Losartana", dosagem: "50mg" },
+  { nome: "Omeprazol", dosagem: "20mg" },
+  { nome: "Ibuprofeno", dosagem: "600mg" },
+  { nome: "Insulina", dosagem: "10UI" },
+  { nome: "Atenolol", dosagem: "25mg" },
+  { nome: "Captopril", dosagem: "25mg" },
+  { nome: "Levotiroxina", dosagem: "75mcg" }
+];
+
+export default function HomeScreen() {
+  const [medicamentos, setMedicamentos] = useState<Medicamento[]>([]);
+  const [nome, setNome] = useState("");
+  const [dosagem, setDosagem] = useState("");
+  const [horario, setHorario] = useState("");
+  const [sugestoes, setSugestoes] = useState<typeof baseRemedios>([]);
+
+  useEffect(() => { carregarMedicamentos(); }, []);
+  useEffect(() => { salvarMedicamentos(); }, [medicamentos]);
+
+  async function salvarMedicamentos() {
+    await AsyncStorage.setItem("medicamentos", JSON.stringify(medicamentos));
+  }
+
+  async function carregarMedicamentos() {
+    const dados = await AsyncStorage.getItem("medicamentos");
+    if (dados) setMedicamentos(JSON.parse(dados));
+  }
+
+  function atualizarSugestoes(texto: string) {
+    setNome(texto);
+    if (texto.trim().length < 2) { setSugestoes([]); return; }
+    const resultados = baseRemedios.filter(r =>
+      r.nome.toLowerCase().includes(texto.toLowerCase())
+    );
+    setSugestoes(resultados);
+  }
+
+  function escolherRemedio(rem: { nome: string; dosagem: string }) {
+    setNome(rem.nome);
+    setDosagem(rem.dosagem);
+    setSugestoes([]);
+  }
+
+  function adicionarMedicamento() {
+    if (nome && dosagem && horario.length === 5) {
+      setMedicamentos([...medicamentos, { id: Date.now().toString(), nome, dosagem, horario, tomado: false }]);
+      setNome(""); setDosagem(""); setHorario("");
+    }
+  }
+
+  function marcarTomado(id: string) {
+    setMedicamentos(medicamentos.map(med =>
+      med.id === id ? { ...med, tomado: !med.tomado } : med
+    ));
+  }
+
+  function removerMedicamento(id: string) {
+    setMedicamentos(medicamentos.filter(med => med.id !== id));
+  }
+
+  function formatarHorario(texto: string) {
+    let numeros = texto.replace(/[^0-9]/g, "");
+    if (numeros.length > 2) numeros = numeros.slice(0, 2) + ":" + numeros.slice(2, 4);
+    setHorario(numeros);
+  }
+
+  function calcularProximaDose(horario: string) {
+    const [h, m] = horario.split(":").map(Number);
+    const agora = new Date();
+    const dose = new Date();
+    dose.setHours(h); dose.setMinutes(m);
+    if (dose < agora) dose.setHours(dose.getHours() + 8);
+    return dose.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  return (
+    <View style={styles.container}>
+      <Ionicons name="heart" size={300} color="#E57373" style={styles.heartBg} />
+
+      <Text style={styles.titulo}>LembreMed</Text>
+
+      <View style={styles.inputBox}>
+        <Ionicons name="medkit" size={22} color="#2F80ED" />
+        <TextInput
+          placeholder="Nome do remédio"
+          style={styles.input}
+          value={nome}
+          onChangeText={atualizarSugestoes}
+        />
+      </View>
+
+      {sugestoes.length > 0 && (
+        <View style={styles.sugestoesContainer}>
+          {sugestoes.map((item, i) => (
+            <TouchableOpacity key={i} style={styles.sugestaoBox} onPress={() => escolherRemedio(item)}>
+              <Text style={styles.sugestaoTexto}>{item.nome} - {item.dosagem}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
+      <View style={styles.inputBox}>
+        <Ionicons name="fitness" size={22} color="#27AE60" />
+        <TextInput placeholder="Dosagem" style={styles.input} value={dosagem} editable={false}/>
+      </View>
+
+      <View style={styles.inputBox}>
+        <Ionicons name="time" size={22} color="#2F80ED" />
+        <TextInput placeholder="Horário (0830)" style={styles.input} keyboardType="numeric" value={horario} onChangeText={formatarHorario}/>
+      </View>
+
+      <TouchableOpacity style={styles.botao} onPress={adicionarMedicamento}>
+        <Text style={styles.botaoTexto}>Adicionar</Text>
+      </TouchableOpacity>
+
+      <FlatList
+        data={medicamentos}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <View style={styles.card}>
+            <Text style={styles.nome}>{item.nome} - {item.dosagem}</Text>
+            <Text>Horário: {item.horario}</Text>
+            <Text style={styles.proxima}>Próxima dose: {calcularProximaDose(item.horario)}</Text>
+
+            <TouchableOpacity
+              style={[styles.botaoTomado, item.tomado && { backgroundColor: "#27AE60" }]}
+              onPress={() => marcarTomado(item.id)}
+            >
+              <Text style={styles.botaoTexto}>{item.tomado ? "Tomado ✓" : "Já tomei"}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.botaoRemover} onPress={() => removerMedicamento(item.id)}>
+              <Text style={styles.botaoTexto}>Remover</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, padding: 20, backgroundColor: "#E8F5E9", position: "relative" },
+  titulo: { fontSize: 32, fontWeight: "bold", textAlign: "center", marginBottom: 20, color: "#2F80ED" },
+  inputBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFF", padding: 12, borderRadius: 12, marginBottom: 10 },
+  input: { marginLeft: 10, flex: 1, fontSize: 18 },
+
+  sugestoesContainer: { backgroundColor: "#FFF", borderRadius: 10, marginBottom: 10, elevation: 4 },
+  sugestaoBox: { padding: 10, borderBottomWidth: 1, borderBottomColor: "#eee" },
+  sugestaoTexto: { fontSize: 16 },
+
+  botao: { backgroundColor: "#27AE60", padding: 15, borderRadius: 12, alignItems: "center", marginVertical: 10 },
+  botaoTexto: { color: "#FFF", fontSize: 18, fontWeight: "bold" },
+
+  card: { backgroundColor: "#FFF", padding: 18, borderRadius: 15, marginTop: 10 },
+  nome: { fontSize: 20, fontWeight: "bold" },
+  proxima: { color: "#2F80ED", marginTop: 4 },
+  botaoTomado: { marginTop: 10, backgroundColor: "#EB5757", padding: 10, borderRadius: 8, alignItems: "center" },
+  botaoRemover: { marginTop: 5, backgroundColor: "#444", padding: 10, borderRadius: 8, alignItems: "center" },
+
+  heartBg: {
+    position: "absolute",
+    top: "30%",
+    alignSelf: "center",
+    opacity: 0.08,
+    zIndex: 0
+  }
+});
